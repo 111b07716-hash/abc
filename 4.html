@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>輕 · 視界 — 互動照片平台（暱稱 + 時間戳記 + 本機儲存）</title>
+  <style>
+    :root{--bg:#f9fafb;--card:#ffffff;--muted:#6b7280;--accent:#1f6feb;--radius:12px}
+    body{font-family:Inter, Arial, sans-serif;background:var(--bg);color:#111;margin:0}
+    header{background:var(--card);padding:16px;display:flex;justify-content:space-between;align-items:center;box-shadow:0 2px 8px rgba(16,24,40,0.04)}
+    header h1{margin:0;font-size:18px}
+    nav a{margin-left:12px;color:var(--muted);text-decoration:none;font-weight:600}
+    .wrap{max-width:1100px;margin:20px auto;padding:16px}
+
+    /* gallery */
+    .gallery{display:flex;flex-wrap:wrap;gap:14px}
+    .photo{width:240px;border-radius:10px;overflow:hidden;background:#fff;box-shadow:0 6px 20px rgba(16,24,40,0.04);position:relative}
+    .photo img{width:100%;height:160px;object-fit:cover;display:block;transition:transform .28s}
+    .photo:hover img{transform:scale(1.05)}
+    .like-btn{position:absolute;right:10px;bottom:10px;background:rgba(255,255,255,0.95);border-radius:999px;padding:6px 10px;border:0;font-weight:700;cursor:pointer}
+
+    /* controls */
+    .controls{display:flex;gap:12px;align-items:center;margin-bottom:12px}
+    .nickname{display:flex;gap:8px;align-items:center}
+    .nickname input{padding:8px;border-radius:10px;border:1px solid #e6e7eb}
+    .nickname button{padding:8px 12px;border-radius:10px;border:0;background:var(--accent);color:#fff;cursor:pointer}
+
+    /* comments */
+    .panel{background:var(--card);padding:14px;border-radius:12px;box-shadow:0 6px 20px rgba(16,24,40,0.04)}
+    .comments{max-width:640px;margin-top:16px}
+    .comment-list{margin:0;padding:0;list-style:none}
+    .comment-item{padding:10px;border-radius:10px;margin-bottom:8px;background:#fbfdff}
+    .meta{font-size:12px;color:var(--muted);margin-bottom:6px}
+
+    /* chat */
+    .chat{max-width:640px;margin-top:16px}
+    .chat-messages{height:220px;overflow:auto;background:#fff;padding:10px;border-radius:10px;box-shadow:inset 0 1px 0 rgba(0,0,0,0.02)}
+    .chat-message{margin:6px 0;padding:8px;border-radius:8px;background:#f1f5f9}
+    .small{font-size:12px;color:var(--muted)}
+
+    /* responsive */
+    @media (max-width:760px){.gallery{justify-content:center}.photo{width:46%}}
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>輕 · 視界</h1>
+      <nav>
+        <a href="#gallery">相簿</a>
+        <a href="#comments">留言</a>
+        <a href="#chat">聊天室</a>
+      </nav>
+    </div>
+    <div class="nickname">
+      <label class="small">暱稱</label>
+      <input id="nicknameInput" placeholder="輸入暱稱（預設：訪客）" />
+      <button id="saveNick">儲存</button>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <section id="gallery" class="panel">
+      <div class="controls">
+        <div class="small">按讚會儲存在本機（localStorage）</div>
+        <button id="clearStorage" style="margin-left:auto;padding:8px 12px;border-radius:10px;border:0;cursor:pointer">清除本機資料</button>
+      </div>
+      <div class="gallery" id="galleryGrid"></div>
+    </section>
+
+    <section id="comments" class="comments">
+      <div class="panel">
+        <h3>留言板</h3>
+        <form id="commentForm">
+          <input id="commentInput" placeholder="寫下你的留言..." style="width:100%;padding:10px;border-radius:8px;border:1px solid #e6e7eb" />
+          <div style="margin-top:8px;display:flex;gap:8px">
+            <button type="submit" style="padding:8px 12px;border-radius:8px;border:0;background:var(--accent);color:#fff;cursor:pointer">送出留言</button>
+            <button type="button" id="clearComments" style="padding:8px 12px;border-radius:8px;border:0;background:#efefef;cursor:pointer">清空留言</button>
+          </div>
+        </form>
+
+        <ul id="commentList" class="comment-list" style="margin-top:12px"></ul>
+      </div>
+    </section>
+
+    <section id="chat" class="chat">
+      <div class="panel">
+        <h3>小型聊天室</h3>
+        <div id="chatMessages" class="chat-messages"></div>
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <input id="chatInput" placeholder="輸入訊息並按發送（暱稱會自動帶入）" style="flex:1;padding:8px;border-radius:8px;border:1px solid #e6e7eb" />
+          <button id="sendBtn" style="padding:8px 12px;border-radius:8px;border:0;background:#10b981;color:#fff;cursor:pointer">發送</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    /* ---------- Data & Persistence ---------- */
+    const DEFAULT_NICK = '訪客';
+    const SAMPLE = [
+      {id:1,src:'https://picsum.photos/id/1015/600/400',title:'山景'},
+      {id:2,src:'https://picsum.photos/id/1025/600/400',title:'海鷗'},
+      {id:3,src:'https://picsum.photos/id/1035/600/400',title:'城市'},
+      {id:4,src:'https://picsum.photos/id/1045/600/400',title:'森林'}
+    ];
+
+    // localStorage keys
+    const LS = {LIKES:'pv_likes_v1', COMMENTS:'pv_comments_v1', CHAT:'pv_chat_v1', NICK:'pv_nick_v1'};
+
+    // load/save helpers
+    function loadJSON(key, fallback){try{const v=localStorage.getItem(key);return v?JSON.parse(v):fallback}catch(e){return fallback}}
+    function saveJSON(key,val){localStorage.setItem(key,JSON.stringify(val))}
+
+    /* ---------- Nickname ---------- */
+    const nicknameInput = document.getElementById('nicknameInput');
+    const saveNickBtn = document.getElementById('saveNick');
+    let nickname = loadJSON(LS.NICK, DEFAULT_NICK);
+    nicknameInput.value = nickname===DEFAULT_NICK?'':nickname;
+    saveNickBtn.addEventListener('click', ()=>{
+      nickname = nicknameInput.value.trim() || DEFAULT_NICK;
+      saveJSON(LS.NICK, nickname);
+      showToast('暱稱已儲存：' + nickname);
+    });
+
+    /* ---------- Gallery + Likes ---------- */
+    const galleryGrid = document.getElementById('galleryGrid');
+    let likes = loadJSON(LS.LIKES, {}); // {photoId: count}
+
+    function renderGallery(){
+      galleryGrid.innerHTML = '';
+      SAMPLE.forEach(p=>{
+        const box = document.createElement('div'); box.className = 'photo';
+        box.innerHTML = `
+          <img src="${p.src}" alt="${p.title}" loading="lazy">
+          <button class="like-btn" data-id="${p.id}">❤️ <span class="like-count">${likes[p.id]||0}</span></button>
+        `;
+        const btn = box.querySelector('.like-btn');
+        btn.addEventListener('click', ()=>{
+          likes[p.id] = (likes[p.id]||0) + 1;
+          saveJSON(LS.LIKES, likes);
+          btn.querySelector('.like-count').textContent = likes[p.id];
+        });
+        galleryGrid.appendChild(box);
+      })
+    }
+
+    // clear storage button
+    document.getElementById('clearStorage').addEventListener('click', ()=>{
+      if(confirm('確認要清除本機所有資料（按讚/留言/聊天室/暱稱）？')){
+        localStorage.removeItem(LS.LIKES); localStorage.removeItem(LS.COMMENTS); localStorage.removeItem(LS.CHAT); localStorage.removeItem(LS.NICK);
+        likes={}; comments=[]; chat=[]; nickname=DEFAULT_NICK; nicknameInput.value=''; renderAll(); showToast('本機資料已清除');
+      }
+    });
+
+    /* ---------- Comments ---------- */
+    const commentForm = document.getElementById('commentForm');
+    const commentInput = document.getElementById('commentInput');
+    const commentList = document.getElementById('commentList');
+    let comments = loadJSON(LS.COMMENTS, []);
+
+    commentForm.addEventListener('submit', (e)=>{
+      e.preventDefault();
+      const text = commentInput.value.trim();
+      if(!text) return;
+      const item = {user: nickname || DEFAULT_NICK, msg: text, t: Date.now()};
+      comments.unshift(item); // newest first
+      saveJSON(LS.COMMENTS, comments);
+      commentInput.value=''; renderComments();
+    });
+
+    document.getElementById('clearComments').addEventListener('click', ()=>{
+      if(confirm('確認要清空留言板？')){comments=[]; saveJSON(LS.COMMENTS,comments); renderComments();}
+    });
+
+    function renderComments(){
+      commentList.innerHTML = '';
+      if(comments.length===0){commentList.innerHTML = '<li class="small" style="padding:8px;background:transparent">目前沒有留言</li>'; return}
+      comments.forEach(c=>{
+        const li = document.createElement('li'); li.className='comment-item';
+        li.innerHTML = `<div class="meta"><strong>${escapeHtml(c.user)}</strong> · <span class="small">${timeAgo(c.t)}</span></div><div>${escapeHtml(c.msg)}</div>`;
+        commentList.appendChild(li);
+      })
+    }
+
+    /* ---------- Chat ---------- */
+    const chatMessages = document.getElementById('chatMessages');
+    const chatInput = document.getElementById('chatInput');
+    const sendBtn = document.getElementById('sendBtn');
+    let chat = loadJSON(LS.CHAT, []);
+
+    sendBtn.addEventListener('click', sendChat);
+    chatInput.addEventListener('keydown', e=>{ if(e.key==='Enter') sendChat(); });
+
+    function sendChat(){
+      const txt = chatInput.value.trim();
+      if(!txt) return;
+      const msg = {user:nickname||DEFAULT_NICK, msg:txt, t:Date.now()};
+      chat.push(msg);
+      if(chat.length>200) chat.shift(); // cap
+      saveJSON(LS.CHAT, chat);
+      chatInput.value=''; renderChat();
+    }
+
+    function renderChat(){
+      chatMessages.innerHTML='';
+      chat.forEach(m=>{
+        const d = document.createElement('div'); d.className='chat-message';
+        d.innerHTML = `<div style="font-weight:700">${escapeHtml(m.user)} <span class="small" style="font-weight:400">· ${formatTime(m.t)}</span></div><div>${escapeHtml(m.msg)}</div>`;
+        chatMessages.appendChild(d);
+      });
+      chatMessages.scrollTop = chatMessages.scrollHeight;
+    }
+
+    /* ---------- Utilities ---------- */
+    function escapeHtml(s){return s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')}
+    function formatTime(ms){const d=new Date(ms);return d.toLocaleString();}
+    function timeAgo(ms){const s=Math.floor((Date.now()-ms)/1000); if(s<60) return s+' 秒前'; if(s<3600) return Math.floor(s/60)+' 分鐘前'; if(s<86400) return Math.floor(s/3600)+' 小時前'; return Math.floor(s/86400)+' 天前';}
+
+    function showToast(msg){console.log(msg); /* minimal */}
+
+    function renderAll(){ renderGallery(); renderComments(); renderChat(); }
+
+    // initial load: nickname from storage
+    nickname = loadJSON(LS.NICK, nickname);
+    if(nickname && nickname!==DEFAULT_NICK) nicknameInput.value = nickname;
+
+    renderAll();
+
+    // expose a quick save on nickname input blur
+    nicknameInput.addEventListener('blur', ()=>{ nickname = nicknameInput.value.trim() || DEFAULT_NICK; saveJSON(LS.NICK, nickname); });
+
+  </script>
+</body>
+</html>
